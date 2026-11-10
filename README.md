@@ -33,7 +33,7 @@ You need Docker with the Compose plugin (2.24 or later).
 
 ```sh
 git clone https://github.com/snoutdata/snout-stack && cd snout-stack
-docker run --rm ghcr.io/snoutdata/snout-stack:0.1.12 init > .env
+docker run --rm ghcr.io/snoutdata/snout-stack:0.1.13 init > .env
 docker compose up -d --wait
 ```
 
@@ -258,9 +258,20 @@ the new URL and keys (or keep the old ones by setting `JWT_SECRET`, `ANON_KEY` a
 Newest first. To take a release, follow Upgrades above: each server is pinned by version in
 `compose.yaml`, and your `.env` and volumes stay as they are.
 
-### Not released yet: snout-functions 0.2.9, a function's TLS trusts your own CA
+### 0.1.13, 2026-11-10: SQLite 3.54.1 in functions, and the AI gateway's internet levels and routes
 
-- **snout-functions 0.2.9: `DENO_CERT` reaches a function's `fetch`.** A function's outgoing TLS
+Three images move: `snout-stack` 0.1.13, snout-functions 0.2.10 and snout-psyche 0.2.0.
+`snout-stack` itself is unchanged since 0.1.12; it moves so the release has its own tag.
+
+- **snout-functions 0.2.10: SQLite 3.54.1.** The SQLite a function opens (`node:sqlite`, Deno KV,
+  `localStorage`, the Cache API) is 3.54.1, for CVE-2026-119375 (RUSTSEC-2026-0459): before 3.54.0,
+  a database opened with a `-wal` file of another page size could return memory SQLite never cleared.
+- **snout-psyche 0.2.0: each model has an internet level**, `none`, `provider` or `web`; a model
+  you had keeps `provider`, what it did before. Routes take weights, constraints and the sorts
+  `latency`, `throughput`, `weighted` and `balanced`, and a model can carry a quota. Anthropic's
+  Messages API (`/ai/v1/messages`) and OpenAI's Responses API (`/ai/v1/responses`) are taken in
+  and translated to chat for every provider, so Claude Code and Codex run on a gateway key.
+- **snout-functions 0.2.10 also carries 0.2.9: `DENO_CERT` reaches a function's `fetch`.** A function's outgoing TLS
   trusted the public web roots alone, whatever the runtime's environment said, so a function could not
   call a server whose certificate your own CA signed. Set `DENO_CERT` in the `functions` service to a
   PEM file mounted into it, and every certificate in that file is trusted besides the public roots.
