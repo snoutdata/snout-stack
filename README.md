@@ -33,7 +33,7 @@ You need Docker with the Compose plugin (2.24 or later).
 
 ```sh
 git clone https://github.com/snoutdata/snout-stack && cd snout-stack
-docker run --rm ghcr.io/snoutdata/snout-stack:0.1.13 init > .env
+docker run --rm ghcr.io/snoutdata/snout-stack:0.1.14 init > .env
 docker compose up -d --wait
 ```
 
@@ -257,6 +257,22 @@ the new URL and keys (or keep the old ones by setting `JWT_SECRET`, `ANON_KEY` a
 
 Newest first. To take a release, follow Upgrades above: each server is pinned by version in
 `compose.yaml`, and your `.env` and volumes stay as they are.
+
+### 0.1.14, 2026-11-12: a stopped call says why in the functions log, and DNS fixes
+
+Two images move: `snout-stack` 0.1.14 and snout-functions 0.2.12.
+`snout-stack` itself is unchanged since 0.1.13; it moves so the release has its own tag.
+
+- **snout-functions 0.2.12: a call the runtime stops says so.** A worker stopped at its memory
+  limit, a request past its wall clock limit (one still waiting for its function to start
+  included) and a response cut off at that limit each write a line `<ref>/<function>: <what>` to
+  the `functions` service's log (`docker compose logs functions`), naming the limit. Before, a call
+  answered 500 for one of these left no line.
+- **snout-functions 0.2.12 also carries 0.2.11: DNS fixes.** The DNS library behind a function's
+  `fetch` and `Deno.resolveDns` (hickory-proto 0.25.2) carries 0.26.2's fixes for
+  RUSTSEC-2026-0487, 0489, 0490 and 0491: a decoded answer no longer reserves memory for as many
+  records as its header claims, and three malformed zone-file and SVCB texts are errors instead of
+  panics.
 
 ### 0.1.13, 2026-11-10: SQLite 3.54.1 in functions, and the AI gateway's internet levels and routes
 
