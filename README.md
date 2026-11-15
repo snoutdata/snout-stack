@@ -5,8 +5,8 @@ and GraphQL data API, file storage, Realtime, functions, push and an AI gateway,
 on one port. The
 same servers SnoutData Cloud runs, in the same arrangement, holding one project.
 
-The JavaScript, Dart, Swift and Python client libraries your application may already use for this
-kind of API work against it unchanged: point them at the gateway with the anon key.
+Your application talks to it with [`@snoutdata/client`](https://github.com/snoutdata/snout-client):
+point it at the gateway with the anon key.
 
 | Service | What it is |
 |---|---|
@@ -238,11 +238,10 @@ database does not have. Your keys, sessions and clients are unchanged.
 
 ## Moving a project here
 
-The `auth`, `storage` and `realtime` schemas are the ones the client libraries' servers have always
-used, so a project from another server of the same API moves with its database: restore a dump
-into `db` as the owner, copy its files into the bucket under the same keys, and give your clients
-the new URL and keys (or keep the old ones by setting `JWT_SECRET`, `ANON_KEY` and
-`SERVICE_ROLE_KEY` in `.env` to the old values before the first `up`).
+A project moves with its database: restore a dump into `db` as the owner, copy its files into the
+bucket under the same keys, and give your clients the new URL and keys (or keep the old ones by
+setting `JWT_SECRET`, `ANON_KEY` and `SERVICE_ROLE_KEY` in `.env` to the old values before the
+first `up`).
 
 ## The `snout-stack` binary
 
