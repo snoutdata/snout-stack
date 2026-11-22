@@ -10,7 +10,7 @@ point it at the gateway with the anon key.
 
 | Service | What it is |
 |---|---|
-| `db` | Postgres 18 with pgvector, PostGIS, pg_cron, pg_net, pg_graphql, SnoutTime and the rest of the project image's extensions |
+| `db` | Postgres 19 with pgvector, PostGIS, pg_cron, pg_net, pg_graphql, SnoutTime and the rest of the project image's extensions |
 | `auth` | [snout-auth](https://github.com/snoutdata/snout-auth): sign-up, sign-in, sessions, MFA, Google, GitHub and SAML |
 | `rest` | [PostgREST](https://postgrest.org): the REST API over your schema; GraphQL is a Postgres function it calls |
 | `storage` | [snout-storage](https://github.com/snoutdata/snout-storage): buckets and files, authorised by your row-level security |
@@ -137,7 +137,7 @@ Everything is in `.env`. `init` writes the secrets; the rest have defaults and c
 | `SITE_URL` | `http://localhost:3000` | Your application, where a user lands after a sign-in or confirmation link |
 | `API_BIND`, `API_PORT` | `0.0.0.0`, `8000` | Where the gateway is published |
 | `DB_BIND`, `DB_PORT` | `127.0.0.1`, `5432` | Where Postgres is published |
-| `SNOUT_POD_IMAGE` | `ghcr.io/snoutdata/snoutpod-postgres:18` | The database image. A stack set up on Postgres 17 sets `ghcr.io/snoutdata/snoutpod-postgres:17` here and keeps it (see Upgrades) |
+| `SNOUT_POD_IMAGE` | `ghcr.io/snoutdata/snoutpod-postgres:19` | The database image |
 | `COMPOSE_PROFILES` | `objects,images,push,ai` | Remove `objects` to keep files in your own S3; remove `images` to run without image resizing; remove `push` to run without push notifications; remove `ai` to run without the AI gateway; add `containers` to run your own images (Containers, above) |
 | `AI_EGRESS` | `public` | Where the AI gateway may send: `public` (https on the internet) or `private`, which also reaches this machine and its network |
 | `S3_ENDPOINT`, `S3_BUCKET`, `S3_REGION` | the bundled store, `stack`, `us-east-1` | Your own S3 (AWS, R2, ...), with `S3_ACCESS_KEY`, `S3_SECRET_KEY` and `S3_CREATE_BUCKET=false`; make the bucket first |
@@ -186,15 +186,13 @@ Each server's own page lists the rest of its settings.
   ```
 
   `docker compose pull` is the step that is easy to miss. The database image is a moving tag
-  (`:18`), and `up` never fetches a tag that is already on the machine, so without it the stack
+  (`:19`), and `up` never fetches a tag that is already on the machine, so without it the stack
   keeps the database image it was set up with, however many releases later. The servers bring
   their own schemas up to date when they start, and so does the database: each time it starts, it
   updates our own extensions (SnoutTime) in every database to the versions the image carries, with
   one line per update in `docker compose logs db`. Your data and every other extension stay as
-  they are. **A Postgres major version is the exception:** a data directory written by 17 will
-  not open in 18, so a stack set up on 17 keeps
-  `SNOUT_POD_IMAGE=ghcr.io/snoutdata/snoutpod-postgres:17` in `.env`, and the commands above move
-  it to the newest 17 image.
+  they are. **A Postgres major version is the exception:** a data directory opens only on the
+  major that wrote it.
 - **Exposure.** Only the gateway's port (and Postgres's, on this machine) is published. The
   servers' admin ports and the metadata database are reachable only inside the stack.
 

@@ -23,11 +23,9 @@
 name: snout-stack
 
 services:
-  # ---- The project's database: Postgres 18 with the extensions, the roles and the auth helpers.
-  # A stack set up on 17 keeps SNOUT_POD_IMAGE=ghcr.io/snoutdata/snoutpod-postgres:17 in .env:
-  # a data directory opens only on the major that made it (README.md, Upgrades).
+  # ---- The project's database: Postgres 19 with the extensions, the roles and the auth helpers.
   db:
-    image: ${SNOUT_POD_IMAGE:-ghcr.io/snoutdata/snoutpod-postgres:18}
+    image: ${SNOUT_POD_IMAGE:-ghcr.io/snoutdata/snoutpod-postgres:19}
     command: snoutpod-postgres
     restart: unless-stopped
     environment:
