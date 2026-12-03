@@ -169,7 +169,7 @@ services:
 
   # ---- The metadata database of storage and Realtime: which projects they serve, and how.
   metadata:
-    image: docker.io/library/postgres:18-alpine # pins-allow: held to the platform's pin by a test
+    image: docker.io/library/postgres:19-alpine # pins-allow: held to the platform's pin by a test
     restart: unless-stopped
     environment:
       POSTGRES_USER: postgres
@@ -178,11 +178,12 @@ services:
     configs:
       - source: metadata-storage-db
         target: /docker-entrypoint-initdb.d/10-storage.sql
-    # Its own volume since 18 (was `metadata-data`, a 17 directory 18 will not open). It holds
-    # only what `setup` registers on every start, so a stack made on 17 starts on an empty one
-    # and is registered again; the old volume is left alone.
+    # A volume per major (`metadata-data-18` before 19, `metadata-data` before 18): a new major
+    # will not open the old one's directory. It holds only what `setup` registers on every start,
+    # so a stack made on 18 starts on an empty one and is registered again; the old volume is
+    # left alone.
     volumes:
-      - metadata-data-18:/var/lib/postgresql
+      - metadata-data-19:/var/lib/postgresql
     healthcheck:
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
       interval: 2s
@@ -259,7 +260,7 @@ services:
   # of its own with the gateway, so a function reaches the internet and this stack's API, and not
   # the databases or the servers' admin ports.
   functions:
-    image: ${SNOUT_IMAGES:-ghcr.io/snoutdata}/snout-functions:0.2.12
+    image: ${SNOUT_IMAGES:-ghcr.io/snoutdata}/snout-functions:0.2.13
     restart: unless-stopped
     # Every function shares this container's memory; past 85% of it the runtime makes room by
     # stopping idle workers rather than letting the kernel stop the container.
@@ -399,6 +400,6 @@ networks:
 
 volumes:
   db-data: {}
-  metadata-data-18: {}
+  metadata-data-19: {}
   objects-data: {}
   functions-mount: {}
