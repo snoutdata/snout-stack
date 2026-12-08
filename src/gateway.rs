@@ -7,6 +7,7 @@
 
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::time::Duration;
 
 use bytes::Bytes;
 use http_body_util::combinators::BoxBody;
@@ -41,7 +42,13 @@ struct Gateway {
 	client_address_header: Option<String>,
 	upstreams: Upstreams,
 	client: Client<HttpConnector, Incoming>,
+	/// What `/health` asks, and the client it asks with (no body to forward).
+	probes: Vec<routes::Probe>,
+	probe_client: Client<HttpConnector, Empty<Bytes>>,
 }
+
+/// How long `/health` waits for one service. The answer waits for the slowest, not the sum.
+const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 
 struct Upstreams {
 	rest: String,
@@ -109,7 +116,9 @@ pub async fn run() -> Result<(), String> {
 			push: env::optional("PUSH_URL").unwrap_or_else(|| "http://db:5200".into()),
 			ai: env::optional("AI_URL").unwrap_or_else(|| "http://db:5300".into()),
 		},
-		client: Client::builder(TokioExecutor::new()).build(connector),
+		client: Client::builder(TokioExecutor::new()).build(connector.clone()),
+		probes: routes::health_probes(&env::list("COMPOSE_PROFILES")),
+		probe_client: Client::builder(TokioExecutor::new()).build(connector),
 	});
 	if gateway.functions_door.is_none() {
 		tracing::warn!(
@@ -215,6 +224,52 @@ impl Gateway {
 		routes::client_address(configured.as_deref(), peer.ip())
 	}
 
+	/// `/health`: every service in `probes` asked at once, each for at most `PROBE_TIMEOUT`.
+	async fn health(&self, head: bool, cors: &[(&'static str, String)]) -> Response<Body> {
+		let mut asked = tokio::task::JoinSet::new();
+		for (index, probe) in self.probes.iter().enumerate() {
+			let uri = format!(
+				"{}{}",
+				self.upstreams.base(probe.service).trim_end_matches('/'),
+				probe.path
+			);
+			let client = self.probe_client.clone();
+			asked.spawn(async move {
+				let status = match Request::get(&uri).body(Empty::new()) {
+					Ok(request) => tokio::time::timeout(PROBE_TIMEOUT, client.request(request))
+						.await
+						.ok()
+						.and_then(Result::ok)
+						.map(|answer| answer.status().as_u16()),
+					Err(_) => None,
+				};
+				(index, status)
+			});
+		}
+		let mut up = vec![false; self.probes.len()];
+		while let Some(done) = asked.join_next().await {
+			if let Ok((index, status)) = done {
+				up[index] = routes::probe_up(status);
+			}
+		}
+		let results: Vec<(Service, bool)> = self
+			.probes
+			.iter()
+			.zip(up)
+			.map(|(probe, up)| (probe.service, up))
+			.collect();
+		let (status, body) = routes::health_answer(&results);
+		let mut response = Response::new(if head { full(Bytes::new()) } else { full(body) });
+		*response.status_mut() = StatusCode::from_u16(status).unwrap_or(StatusCode::OK);
+		let headers = response.headers_mut();
+		headers.insert(
+			"content-type",
+			HeaderValue::from_static("application/json; charset=utf-8"),
+		);
+		headers.insert("cache-control", HeaderValue::from_static("no-store"));
+		with_cors(response, cors)
+	}
+
 	async fn handle(&self, mut request: Request<Incoming>, peer: SocketAddr) -> Response<Body> {
 		let cors = routes::cors_headers(
 			header_text(&request, "origin").as_deref(),
@@ -235,6 +290,9 @@ impl Gateway {
 			.path_and_query()
 			.map_or("/", |p| p.as_str())
 			.to_owned();
+		if routes::is_health(request.method().as_str(), &path_and_query) {
+			return self.health(request.method() == Method::HEAD, &cors).await;
+		}
 		let Some(matched) = routes::service_for_path(&path_and_query) else {
 			return refusal(&routes::NOT_FOUND, &cors);
 		};
@@ -372,4 +430,41 @@ async fn join_upgrades(client: hyper::upgrade::OnUpgrade, upstream: hyper::upgra
 	let mut client = TokioIo::new(client);
 	let mut upstream = TokioIo::new(upstream);
 	let _ = tokio::io::copy_bidirectional(&mut client, &mut upstream).await;
+}
+
+/// `snout-stack health [--url <url>]`: ask a running gateway's `/health` (this machine's, on
+/// `GATEWAY_PORT`, unless `--url` names another) and succeed only on a 200. The compose file's
+/// healthcheck for the gateway, since its image has no shell or HTTP client of its own.
+pub async fn check(args: &[String]) -> Result<(), String> {
+	let url = match args {
+		[] => {
+			let port = env::optional("GATEWAY_PORT").unwrap_or_else(|| "8000".into());
+			format!("http://127.0.0.1:{port}{}", routes::HEALTH_PATH)
+		}
+		[flag, url] if flag == "--url" => url.clone(),
+		_ => return Err("usage: snout-stack health [--url <url>]".into()),
+	};
+	let client: Client<HttpConnector, Empty<Bytes>> =
+		Client::builder(TokioExecutor::new()).build(HttpConnector::new());
+	let request = Request::get(&url)
+		.body(Empty::new())
+		.map_err(|e| format!("{url}: {e}"))?;
+	// Longer than one probe, so a slow service shows as down in the answer, not as a timeout here.
+	let answer = tokio::time::timeout(PROBE_TIMEOUT * 2, client.request(request))
+		.await
+		.map_err(|_| format!("{url}: no answer"))?
+		.map_err(|e| format!("{url}: {e}"))?;
+	let status = answer.status();
+	let body = answer
+		.into_body()
+		.collect()
+		.await
+		.map(|b| String::from_utf8_lossy(&b.to_bytes()).into_owned())
+		.unwrap_or_default();
+	if status == StatusCode::OK {
+		println!("{body}");
+		Ok(())
+	} else {
+		Err(format!("{url}: {status} {body}"))
+	}
 }
