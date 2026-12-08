@@ -33,7 +33,7 @@ You need Docker with the Compose plugin (2.24 or later).
 
 ```sh
 git clone https://github.com/snoutdata/snout-stack && cd snout-stack
-docker run --rm ghcr.io/snoutdata/snout-stack:0.1.15 init > .env
+docker run --rm ghcr.io/snoutdata/snout-stack:0.1.14 init > .env
 docker compose up -d --wait
 ```
 
@@ -41,17 +41,6 @@ docker compose up -d --wait
 There is no example key anywhere: without `.env`, `docker compose up` stops and says which value
 is missing. Keep `.env` out of version control and back it up with your data; it holds the keys
 your clients were given.
-
-`--wait` returns once the gateway's health says every service behind it answers. To ask it
-yourself, with no key:
-
-```sh
-curl http://localhost:8000/health
-# {"status":"ok","services":{"rest":"up","auth":"up","storage":"up","realtime":"up","functions":"up","push":"up","ai":"up"}}
-```
-
-It answers 503, naming the services that are down, until they are all up. Push and the AI gateway
-are asked only when their profile is in `COMPOSE_PROFILES`.
 
 The API is at `http://localhost:8000`. The two keys are in `.env`:
 
@@ -78,27 +67,6 @@ The key goes in the `Snout-Key` header (or `apikey`, which is also accepted).
 The database itself is on `127.0.0.1:5432`: database `<SNOUT_REF>`, user `<SNOUT_REF>_owner`,
 password `POSTGRES_OWNER_PASSWORD`. The owner can do everything in its database, including
 creating the extensions the image offers, and is not a superuser.
-
-A first table, readable and writable by each signed-in user for their own rows only.
-`snout_identity.user_id()` is the signed-in user's id (Layout, below, has the other helpers):
-
-```sql
-create table notes (
-  id bigint generated always as identity primary key,
-  owner uuid not null default snout_identity.user_id(),
-  body text not null
-);
-alter table notes enable row level security;
-create policy own_notes on notes for all to snout_member
-  using (owner = snout_identity.user_id())
-  with check (owner = snout_identity.user_id());
-grant select, insert, update, delete on notes to snout_member;
-```
-
-Sign-ups wait for the user to confirm their email, and nobody can until mail is set up
-(Configuration, below). To try sign-up and sign-in on this machine before that, add
-`AUTH_MAILER_AUTOCONFIRM=true` to `.env` and run `docker compose up -d --wait` again. Leave it off
-in production.
 
 ## Functions
 
@@ -280,28 +248,12 @@ first `up`).
 | `snout-stack init [--out <file>] [--force]` | Write a fresh `.env` (to standard output, or a file it will not overwrite without `--force`) |
 | `snout-stack setup` | The one-shot that prepares the database and registers the project with storage and Realtime |
 | `snout-stack gateway` | The front door |
-| `snout-stack health [--url <url>]` | Ask a running gateway's `/health`; succeeds only when every service is up. The gateway's healthcheck in `compose.yaml` |
 | `snout-stack functions [--source <dir>] [--out <dir>]` | Lay `functions/` out for the runtime and bundle each function |
 
 ## Changelog
 
 Newest first. To take a release, follow Upgrades above: each server is pinned by version in
 `compose.yaml`, and your `.env` and volumes stay as they are.
-
-### 0.1.15, 2026-12-08: a health answer, and a first table in the Quickstart
-
-One image moves: `snout-stack` 0.1.15. Contributed by sarvidamed, from a test of the Quickstart
-by someone new to the stack.
-
-- **`GET /health`.** The gateway answers it with no key: 200 when the data API, auth, storage,
-  Realtime and functions all answer (and push and the AI gateway when their profiles are on), 503
-  otherwise, naming each service `up` or `down`. Before, `/` and `/health` answered 404.
-- **The gateway has a healthcheck**, `snout-stack health`, which asks that path. `docker compose
-  up -d --wait` now returns when the stack answers; before, it returned when the containers had
-  started.
-- **The Quickstart** shows a first table with a row-level security policy on
-  `snout_identity.user_id()`, and how to try sign-up before mail is set up
-  (`AUTH_MAILER_AUTOCONFIRM=true`, for this machine only).
 
 ### 0.1.14, 2026-11-12: a stopped call says why in the functions log, and DNS fixes
 
