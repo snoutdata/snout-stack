@@ -3,6 +3,7 @@
 //!   snout-stack init [--out <file>] [--force]   write every secret the stack needs, as a .env
 //!   snout-stack setup                           prepare the database and register the project (one-shot)
 //!   snout-stack gateway                         serve the front door
+//!   snout-stack health [--url <url>]            ask a running gateway whether every service is up
 //!   snout-stack functions [--source <dir>] [--out <dir>]
 //!                                               lay a folder of functions out for the runtime
 //!
@@ -23,7 +24,7 @@ mod setup;
 
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: snout-stack <init [--out <file>] [--force] | setup | gateway | functions [--source <dir>] [--out <dir>] | version>";
+const USAGE: &str = "usage: snout-stack <init [--out <file>] [--force] | setup | gateway | health [--url <url>] | functions [--source <dir>] [--out <dir>] | version>";
 
 fn main() -> ExitCode {
 	let args: Vec<String> = std::env::args().skip(1).collect();
@@ -40,6 +41,19 @@ fn main() -> ExitCode {
 	if command == "version" || command == "--version" {
 		println!("snout-stack {}", env!("CARGO_PKG_VERSION"));
 		return ExitCode::SUCCESS;
+	}
+	if command == "health" {
+		// The compose healthcheck runs this every few seconds: one thread, no log lines.
+		return match tokio::runtime::Builder::new_current_thread()
+			.enable_all()
+			.build()
+		{
+			Ok(runtime) => report(runtime.block_on(gateway::check(&args[1..]))),
+			Err(error) => {
+				eprintln!("cannot start: {error}");
+				ExitCode::FAILURE
+			}
+		};
 	}
 	logging();
 	let runtime = match tokio::runtime::Builder::new_multi_thread()
